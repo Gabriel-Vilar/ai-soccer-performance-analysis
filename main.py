@@ -5,9 +5,11 @@ import cv2
 from src.models import Player, showplayers, addplayer, findplayer
 from src.storage import save_players, load_players
 from src.analysis import (players_to_dataframe, print_summary,
-                          plot_player_ages, plot_players_per_position)
+                          plot_player_ages, plot_players_per_position,
+                          print_top_table, print_overall_by_position,
+                          plot_overall_ranking)
 from src.video_utils import get_video_info, read_frames, save_frame, VideoWriter
-from src.data_sources import load_players_from_csv
+from src.data_sources import load_top_players_by_overall
 
 DATA_DIR = Path(__file__).resolve().parent / 'data'
 PLAYERS_FILE = DATA_DIR / 'players.json'
@@ -37,20 +39,29 @@ def run_players_demo():
     plot_players_per_position(df, DATA_DIR)
 
 
-def run_kaggle_demo():
-    players = load_players_from_csv(
-        DATA_DIR / 'players_22.csv',
-        name_col='long_name',
-        age_col='age',
-        position_col='player_positions',
-        limit=500,
-    )
-    # salva em outro arquivo pra não sobrescrever o players.json do demo pequeno
-    save_players(players, DATA_DIR / 'players_kaggle.json')
+def run_top50_fc26(show: bool = True):
+    csv_path = DATA_DIR / 'ea_fc26_players.csv'
+    if not csv_path.exists():
+        print(f'\nFC 26 file not found at {csv_path}. Skipping the Top 50 flow.')
+        return
 
-    df = players_to_dataframe(players)
-    print_summary(df)
-    plot_players_per_position(df, DATA_DIR)
+    top_50, top_df = load_top_players_by_overall(csv_path, top_n=50)
+
+    players_list = []
+    addplayer(players_list, *top_50)
+
+    # Player has no "overall", so the JSON keeps only name/age/position;
+    # the CSV below keeps the overall too.
+    save_players(players_list, DATA_DIR / 'top50_fc26.json')
+    top_df.to_csv(DATA_DIR / 'top50_fc26_overall.csv', index=False, encoding='utf-8-sig')
+
+    print()
+    print_top_table(top_df)
+    print_overall_by_position(top_df)
+
+    plot_overall_ranking(top_df, DATA_DIR, show=show)
+    plot_players_per_position(top_df, DATA_DIR, show=show,
+                              filename='top50_players_per_position.png')
 
 
 def run_video_demo():
@@ -74,7 +85,7 @@ def run_video_demo():
 
 if __name__ == '__main__':
     run_players_demo()
-    run_kaggle_demo()
+    run_top50_fc26()
 
     if VIDEO.exists():
         run_video_demo()
