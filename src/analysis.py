@@ -4,6 +4,15 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 
+def _col(df: pd.DataFrame, name: str) -> str:
+    """Returns the real column name, ignoring case (Overall/overall, Name/name)."""
+    for c in df.columns:
+        if str(c).strip().lower() == name.lower():
+            return c
+    raise KeyError(f"Column '{name}' not found (case-insensitive). "
+                   f'Columns: {list(df.columns)}')
+
+
 def players_to_dataframe(players: list) -> pd.DataFrame:
     dict_list = [player.to_dict() for player in players]
     df = pd.DataFrame(dict_list)
@@ -14,21 +23,14 @@ def players_to_dataframe(players: list) -> pd.DataFrame:
 def print_summary(df: pd.DataFrame) -> None:
     print(df.head())
     print(df.describe())
-    print(df['Age'].mean())
+    print(df[_col(df, 'age')].mean())
 
-    midfielders = df[df['Position'] == 'Attacking Midfielder']
-    print(midfielders)
-    print(df)
-
-    count = df['Position'].value_counts()
-    print(count)
+    position = _col(df, 'position')
+    age = _col(df, 'age')
+    print(df[position].value_counts())
     print()
-
-    mean_age_per_position = df.groupby('Position')['Age'].mean()
-    print(mean_age_per_position)
-
-    ordered_by_age = df.sort_values('Age', ascending=False).head(3)
-    print(ordered_by_age)
+    print(df.groupby(position)[age].mean())
+    print(df.sort_values(age, ascending=False).head(3))
 
 
 def plot_player_ages(df: pd.DataFrame, output_dir: Path, show: bool = True) -> None:
@@ -37,7 +39,7 @@ def plot_player_ages(df: pd.DataFrame, output_dir: Path, show: bool = True) -> N
 
     plt.figure(figsize=(8, 5))
     colors = ['red' if cat == 'Experienced' else 'steelblue' for cat in df['Category']]
-    plt.bar(df['Name'], df['Age'], color=colors)
+    plt.bar(df[_col(df, 'name')], df[_col(df, 'age')], color=colors)
     plt.title("Player's age")
     plt.xlabel('Player')
     plt.ylabel('Age')
@@ -54,7 +56,7 @@ def plot_players_per_position(df: pd.DataFrame, output_dir: Path, show: bool = T
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    count = df['Position'].value_counts()
+    count = df[_col(df, 'position')].value_counts()
     plt.figure(figsize=(max(8, 0.6 * len(count)), 5))
     plt.bar(count.index, count.values, color='steelblue')  # type: ignore
     plt.title('Number of players per position')
@@ -71,8 +73,9 @@ def plot_players_per_position(df: pd.DataFrame, output_dir: Path, show: bool = T
 # ---------- ranking by overall ----------
 
 def sort_by_overall(df: pd.DataFrame) -> pd.DataFrame:
-    """Highest overall first (ties keep their original order)."""
-    return df.sort_values('Overall', ascending=False, kind='mergesort').reset_index(drop=True)
+    """Highest overall first (ties keep their original order). Works with Overall/overall."""
+    overall = _col(df, 'overall')
+    return df.sort_values(overall, ascending=False, kind='mergesort').reset_index(drop=True)
 
 
 def print_top_table(df: pd.DataFrame) -> None:
@@ -108,15 +111,17 @@ def plot_overall_ranking(df: pd.DataFrame, output_dir: Path, show: bool = True,
     output_dir.mkdir(parents=True, exist_ok=True)
 
     ranked = sort_by_overall(df)
+    name_col, overall_col = _col(ranked, 'name'), _col(ranked, 'overall')
     n = len(ranked)
-    labels = [f'{i}. {_short_label(name)}' for i, name in enumerate(ranked['Name'], start=1)]
+    labels = [f'{i}. {_short_label(str(name))}'
+              for i, name in enumerate(ranked[name_col], start=1)]
 
     fig, ax = plt.subplots(figsize=(11, max(6, 0.32 * n + 2)))
-    bars = ax.barh(labels, ranked['Overall'], color='steelblue')
+    bars = ax.barh(labels, ranked[overall_col], color='steelblue')
     ax.invert_yaxis()  # first row (highest overall) at the top
 
-    left = max(0, ranked['Overall'].min() - 3)
-    ax.set_xlim(left, ranked['Overall'].max() + 2)
+    left = max(0, ranked[overall_col].min() - 3)
+    ax.set_xlim(left, ranked[overall_col].max() + 2)
     ax.bar_label(bars, padding=3, fontsize=8)
     ax.tick_params(axis='y', labelsize=8)
     ax.set_title(f'Top {n} players by overall')

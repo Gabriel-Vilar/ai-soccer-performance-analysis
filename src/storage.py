@@ -13,6 +13,7 @@ def save_players(list_, filename):
 
 
 def load_players(filename):
+    filename = Path(filename)
     try:
         with open(filename, 'r', encoding='utf8') as file_:
             dict_players = json.load(file_)

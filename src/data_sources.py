@@ -61,7 +61,7 @@ def _build_names(df: pd.DataFrame, name_col: str | None) -> tuple[pd.Series, str
     last = find_column(df, ['lastname', 'last_name'], 'last name', required=False)
     if not (common or first or last):
         raise KeyError('Could not find any name column '
-                       f'(tried single, common, first and last names).\n'
+                       '(tried single, common, first and last names).\n'
                        f'Columns in the file: {list(df.columns)}')
 
     full = pd.Series('', index=df.index)
@@ -85,27 +85,6 @@ def _parse_dates(series: pd.Series) -> pd.Series:
     month_first = pd.to_datetime(series, errors='coerce')
     day_first = pd.to_datetime(series, errors='coerce', dayfirst=True)
     return month_first if month_first.isna().sum() <= day_first.isna().sum() else day_first
-
-
-def load_players_from_csv(csv_path: str | Path,
-                          name_col: str = 'long_name',
-                          age_col: str = 'age',
-                          position_col: str = 'player_positions',
-                          limit: int | None = None) -> list[Player]:
-    """Generic loader: reads a CSV/XLSX and builds Player objects (first rows)."""
-    df = _read_table(csv_path)
-    if limit:
-        df = df.head(limit)
-
-    players, skipped = [], 0
-    for _, row in df.iterrows():
-        try:
-            position = str(row[position_col]).split(',')[0].strip()
-            players.append(Player(str(row[name_col]), int(row[age_col]), position))
-        except (ValueError, TypeError):
-            skipped += 1
-    print(f'Loaded {len(players)} players, skipped {skipped} invalid rows')
-    return players
 
 
 def load_top_players_by_overall(csv_path: str | Path,
@@ -134,7 +113,7 @@ def load_top_players_by_overall(csv_path: str | Path,
     else:
         dob_col = find_column(df, DOB_CANDIDATES, 'age (or date of birth)')
         dob = _parse_dates(df[dob_col])
-        ages = ((pd.Timestamp.today() - dob).dt.days // 365.25)
+        ages = (pd.Timestamp.today() - dob).dt.days // 365.25
         age_used = f'{dob_col} (converted to age)'
 
     positions = (df[position_col].fillna('').astype(str)
