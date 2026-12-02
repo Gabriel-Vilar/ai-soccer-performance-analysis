@@ -2,10 +2,13 @@ from pathlib import Path
 
 import cv2
 
-from src.models import addplayer
-from src.storage import save_players
-from src.analysis import (plot_players_per_position, print_top_table,
-                          print_overall_by_position, plot_overall_ranking)
+from src.models import addplayer, PLAYER_FIELDS
+from src.storage import save_players_and_csv, players_to_table
+from src.analysis import (print_top_table, print_position_summary, print_club_summary,
+                          plot_overall_ranking, plot_players_per_position,
+                          plot_player_ages, plot_overall_by_position,
+                          plot_age_by_position, plot_physical_by_position,
+                          plot_club_concentration)
 from src.video_utils import get_video_info, read_frames, save_frame, VideoWriter
 from src.data_sources import load_top_players_by_overall
 
@@ -13,9 +16,11 @@ ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / 'data'
 CSV_FC26 = DATA_DIR / 'ea_fc26_players.csv'
 VIDEO = ROOT / 'videos' / 'match.mp4'
+JSON_TOP50 = DATA_DIR / 'top50_fc26.json'
+CSV_TOP50 = DATA_DIR / 'top50_fc26_overall.csv'
 
 
-def run_top50_fc26(show: bool = True):
+def run_top50_fc26(show: bool = False):
     if not CSV_FC26.exists():
         print(f'\nFC 26 file not found at {CSV_FC26}. Skipping the Top 50 flow.')
         return
@@ -25,18 +30,24 @@ def run_top50_fc26(show: bool = True):
     players_list = []
     addplayer(players_list, *top_50)
 
-    # Player has no "overall", so the JSON keeps name/age/position;
-    # the CSV keeps the overall too.
-    save_players(players_list, DATA_DIR / 'top50_fc26.json')
-    top_df.to_csv(DATA_DIR / 'top50_fc26_overall.csv', index=False, encoding='utf-8-sig')
+    # the JSON and the CSV are written from the same Player list, with the same headers
+    save_players_and_csv(players_list, JSON_TOP50, CSV_TOP50)
+    top_df = players_to_table(players_list)
+    print(f'Headers in both files: {PLAYER_FIELDS}')
 
     print()
     print_top_table(top_df)
-    print_overall_by_position(top_df)
+    print_position_summary(top_df)
+    print_club_summary(top_df)
 
     plot_overall_ranking(top_df, DATA_DIR, show=show)
     plot_players_per_position(top_df, DATA_DIR, show=show,
                               filename='top50_players_per_position.png')
+    plot_player_ages(top_df, DATA_DIR, show=show, filename='top50_players_age.png')
+    plot_overall_by_position(top_df, DATA_DIR, show=show)
+    plot_age_by_position(top_df, DATA_DIR, show=show)
+    plot_physical_by_position(top_df, DATA_DIR, show=show)
+    plot_club_concentration(top_df, DATA_DIR, show=show)
 
 
 def run_video_demo():

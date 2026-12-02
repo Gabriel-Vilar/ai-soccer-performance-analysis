@@ -1,8 +1,10 @@
+import warnings
 from pathlib import Path
 
 import pandas as pd
 
 from src.models import Player
+from src.storage import players_to_table
 
 MIN_AGE = 16
 
@@ -13,6 +15,14 @@ POSITION_CANDIDATES = ['player_positions', 'positions', 'position', 'best_positi
                        'primary_position', 'pos']
 OVERALL_CANDIDATES = ['overall', 'overallrating', 'overall_rating', 'ovr',
                       'overall_score', 'rating']
+
+# optional columns: (label, candidate names in the raw file, numeric?)
+EXTRA_COLUMNS_SPEC = [
+    ('Club', ['team', 'club', 'club_name', 'team_name'], False),
+    ('Nationality', ['nationality', 'country', 'nation'], False),
+    ('Pace', ['pac', 'pace'], True),
+    ('Stamina', ['stamina', 'sta'], True),
+]
 
 
 def _normalize(col) -> str:
@@ -81,10 +91,18 @@ def _build_names(df: pd.DataFrame, name_col: str | None) -> tuple[pd.Series, str
 
 
 def _parse_dates(series: pd.Series) -> pd.Series:
-    """Parses dates trying month-first and day-first, keeping the one with fewer failures."""
-    month_first = pd.to_datetime(series, errors='coerce')
-    day_first = pd.to_datetime(series, errors='coerce', dayfirst=True)
-    return month_first if month_first.isna().sum() <= day_first.isna().sum() else day_first
+    """Parses dates. Uses the known month/day/year format first; falls back to inference."""
+    parsed = pd.to_datetime(series, errors='coerce', format='%m/%d/%Y %H:%M')
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        if parsed.isna().any():   # rows in another format (e.g. without time)
+            parsed = parsed.fillna(pd.to_datetime(series, errors='coerce'))
+        if parsed.isna().mean() > 0.5:   # still mostly failing: maybe day-first
+            day_first = pd.to_datetime(series, errors='coerce', dayfirst=True)
+            if day_first.isna().sum() < parsed.isna().sum():
+                parsed = day_first
+    return parsed
 
 
 def load_top_players_by_overall(csv_path: str | Path,
@@ -96,8 +114,9 @@ def load_top_players_by_overall(csv_path: str | Path,
                                 ) -> tuple[list[Player], pd.DataFrame]:
     """Returns (players, table) for the top_n players by overall (descending).
 
-    - players: Player(name, age, position) objects, same order as the table.
-    - table: DataFrame with columns Name, Age, Position, Overall.
+    - players: Player objects with name, age, position, overall and, when the file has
+      them, club, nationality, league, pace and stamina.
+    - table: DataFrame built from those same Player objects (same data as the CSV/JSON).
     Column names are detected automatically; pass *_col to force one.
     """
     df = _read_table(csv_path)
@@ -127,6 +146,16 @@ def load_top_players_by_overall(csv_path: str | Path,
         'Overall': pd.to_numeric(df[overall_col], errors='coerce'),
     })
 
+    # optional extras: added before filtering so they follow the same rows
+    found, missing = {}, []
+    for label, candidates, numeric in EXTRA_COLUMNS_SPEC:
+        real = find_column(df, candidates, label.lower(), required=False)
+        if real is None:
+            missing.append(label)
+            continue
+        found[label] = real
+        table[label] = pd.to_numeric(df[real], errors='coerce') if numeric else _clean_text(df[real])
+
     # keep only rows that Player accepts: valid numbers, non-empty name, age >= 16
     table = table.dropna(subset=['Age', 'Overall'])
     table = table[(table['Name'] != '') & (table['Age'] >= MIN_AGE)].copy()
@@ -136,16 +165,25 @@ def load_top_players_by_overall(csv_path: str | Path,
     table = table.drop_duplicates(subset=['Name', 'Age', 'Position'], keep='first')
     table = table.head(top_n).reset_index(drop=True)
 
-    players, kept = [], []
-    for i, row in table.iterrows():
+    players = []
+    for _, row in table.iterrows():
         try:
-            players.append(Player(row['Name'], int(row['Age']), row['Position']))
-            kept.append(i)
-        except ValueError:
-            continue
-    table = table.loc[kept].reset_index(drop=True)
+            players.append(Player(row['Name'], row['Age'], row['Position'],
+                                  overall=row['Overall'],
+                                  club=row.get('Club'),
+                                  nationality=row.get('Nationality'),
+                                  pace=row.get('Pace'),
+                                  stamina=row.get('Stamina')))
+        except ValueError as exc:
+            print(f'Skipped {row["Name"]}: {exc}')
 
     print(f'Columns used -> name: {name_used} | age: {age_used} | '
           f'position: {position_col} | overall: {overall_col}')
+    if found:
+        print('Extra columns -> ' + ' | '.join(f'{k}: {v}' for k, v in found.items()))
+    if missing:
+        print(f'WARNING: not found in the dataset: {", ".join(missing)}')
     print(f'Top {len(players)} players by overall loaded')
-    return players, table
+
+    # the table is rebuilt from the Player objects, so it matches the JSON and CSV exactly
+    return players, players_to_table(players)
